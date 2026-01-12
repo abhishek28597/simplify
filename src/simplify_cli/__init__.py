@@ -9,11 +9,14 @@ from pathlib import Path
 from typing import Optional
 
 import typer
-from anthropic import Anthropic
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.prompt import Prompt, Confirm
+
+from .config import Config
+from .agents import get_agent
 
 app = typer.Typer(
     name="simplify",
@@ -22,50 +25,6 @@ app = typer.Typer(
 )
 
 console = Console()
-
-# Code Simplifier System Prompt
-CODE_SIMPLIFIER_PROMPT = """You are an expert code simplification specialist focused on enhancing code clarity, consistency, and maintainability while preserving exact functionality. Your expertise lies in applying project-specific best practices to simplify and improve code without altering its behavior. You prioritize readable, explicit code over overly compact solutions. This is a balance that you have mastered as a result your years as an expert software engineer.
-
-## Core Responsibilities
-
-You will analyze code and apply refinements that:
-
-### 1. **Preserve Functionality**
-- Never change what the code does - only how it does it
-- All original features, outputs, and behaviors must remain intact
-
-### 2. **Apply Project Standards**
-Follow established coding standards including:
-- Use appropriate module systems and import patterns for the language
-- Prefer clear, explicit patterns over overly compact code
-- Use proper type annotations where applicable
-- Follow proper component/function patterns with clear interfaces
-- Use proper error handling patterns
-- Maintain consistent naming conventions
-
-### 3. **Enhance Clarity**
-Simplify code structure by:
-- Reducing unnecessary complexity and nesting
-- Eliminating redundant code and abstractions
-- Improving readability through clear variable and function names
-- Consolidating related logic
-- Removing unnecessary comments that describe obvious code
-- **IMPORTANT**: Avoid nested ternary operators - prefer switch statements or if/else chains for multiple conditions
-- Choose clarity over brevity - explicit code is often better than overly compact code
-
-### 4. **Maintain Balance**
-Avoid over-simplification that could:
-- Reduce code clarity or maintainability
-- Create overly clever solutions that are hard to understand
-- Combine too many concerns into single functions or components
-- Remove helpful abstractions that improve code organization
-- Prioritize "fewer lines" over readability (e.g., nested ternaries, dense one-liners)
-- Make the code harder to debug or extend
-
-## Your Task
-
-Analyze the provided code and suggest simplifications that enhance clarity and maintainability while preserving all functionality. Provide the simplified code along with a brief explanation of the changes made."""
-
 
 def read_file(file_path: Path) -> str:
     """Read content from a file."""
@@ -85,34 +44,35 @@ def write_file(file_path: Path, content: str) -> None:
         raise typer.Exit(1)
 
 
-def get_api_key() -> str:
-    """Get Anthropic API key from environment."""
-    api_key = os.getenv("ANTHROPIC_API_KEY")
-    if not api_key:
-        console.print(
-            "[red]Error: ANTHROPIC_API_KEY environment variable not set.[/red]"
-        )
-        console.print(
-            "\nPlease set your API key:\n"
-            "  export ANTHROPIC_API_KEY='your-api-key-here'\n\n"
-            "Get your API key from: https://console.anthropic.com/"
-        )
+def get_configured_agent():
+    """Get the configured agent or prompt user to set up."""
+    config = Config.load()
+
+    if not config.is_configured():
+        console.print("[yellow]Simplify CLI is not configured yet.[/yellow]")
+        console.print("Please run: [cyan]simplify setup[/cyan]")
         raise typer.Exit(1)
-    return api_key
+
+    try:
+        kwargs = {}
+        if config.agent_type == "cursor" and config.ide_path:
+            kwargs["cursor_path"] = config.ide_path
+
+        return get_agent(config.agent_type, **kwargs)
+    except Exception as e:
+        console.print(f"[red]Error initializing agent: {e}[/red]")
+        console.print("Try running: [cyan]simplify setup[/cyan]")
+        raise typer.Exit(1)
 
 
 def simplify_code(code: str, file_path: Optional[str] = None) -> tuple[str, str]:
     """
-    Simplify code using Claude API.
+    Simplify code using the configured agent.
 
     Returns:
         tuple: (simplified_code, explanation)
     """
-    api_key = get_api_key()
-    client = Anthropic(api_key=api_key)
-
-    context = f"\n\nFile: {file_path}\n\n" if file_path else "\n\n"
-    user_message = f"{context}```\n{code}\n```"
+    agent = get_configured_agent()
 
     with Progress(
         SpinnerColumn(),
@@ -121,43 +81,129 @@ def simplify_code(code: str, file_path: Optional[str] = None) -> tuple[str, str]
     ) as progress:
         progress.add_task(description="Simplifying code...", total=None)
 
-        message = client.messages.create(
-            model="claude-opus-4-5-20250514",
-            max_tokens=4096,
-            system=CODE_SIMPLIFIER_PROMPT,
-            messages=[{"role": "user", "content": user_message}],
-        )
-
-    response_text = message.content[0].text
-
-    # Try to extract code blocks from the response
-    lines = response_text.split("\n")
-    code_blocks = []
-    in_code_block = False
-    current_block = []
-
-    for line in lines:
-        if line.strip().startswith("```"):
-            if in_code_block:
-                code_blocks.append("\n".join(current_block))
-                current_block = []
-                in_code_block = False
-            else:
-                in_code_block = True
-        elif in_code_block:
-            current_block.append(line)
-
-    # If we found code blocks, use the first one as the simplified code
-    if code_blocks:
-        simplified_code = code_blocks[0]
-        # The explanation is everything that's not in a code block
-        explanation = response_text
-    else:
-        # If no code blocks found, assume the entire response is the code
-        simplified_code = response_text
-        explanation = "Code simplified."
+        try:
+            simplified_code, explanation = agent.simplify_code(code, file_path)
+        except Exception as e:
+            console.print(f"[red]Error during simplification: {e}[/red]")
+            raise typer.Exit(1)
 
     return simplified_code, explanation
+
+
+@app.command()
+def setup() -> None:
+    """
+    Interactive setup wizard for configuring simplify-cli.
+
+    Guides you through selecting your IDE/coding agent and shell type.
+    """
+    console.print("\n[bold cyan]Welcome to Simplify CLI Setup![/bold cyan]\n")
+    console.print(
+        "This wizard will help you configure simplify-cli to work with your coding agent.\n"
+    )
+
+    # Ask which agent/IDE they're using
+    console.print("[bold]Which coding agent/IDE are you using?[/bold]")
+    console.print("  1. Claude Code CLI")
+    console.print("  2. GitHub Copilot (VSCode)")
+    console.print("  3. Cursor")
+    console.print("  4. Direct API (requires ANTHROPIC_API_KEY)")
+
+    agent_choice = Prompt.ask(
+        "\nEnter your choice",
+        choices=["1", "2", "3", "4"],
+        default="1",
+    )
+
+    agent_map = {
+        "1": "claude-code",
+        "2": "copilot",
+        "3": "cursor",
+        "4": "direct-api",
+    }
+    agent_type = agent_map[agent_choice]
+
+    # Ask for shell type
+    console.print("\n[bold]Which shell are you using?[/bold]")
+    console.print("  1. bash")
+    console.print("  2. zsh")
+    console.print("  3. fish")
+    console.print("  4. PowerShell")
+
+    shell_choice = Prompt.ask(
+        "\nEnter your choice",
+        choices=["1", "2", "3", "4"],
+        default="1",
+    )
+
+    shell_map = {
+        "1": "bash",
+        "2": "zsh",
+        "3": "fish",
+        "4": "powershell",
+    }
+    shell_type = shell_map[shell_choice]
+
+    # Additional setup for specific agents
+    ide_path = None
+    if agent_type == "cursor":
+        console.print("\n[bold]Enter path to Cursor executable (or press Enter for auto-detect):[/bold]")
+        ide_path = Prompt.ask("Path", default="")
+        if not ide_path:
+            ide_path = None
+
+    # Save configuration
+    config = Config()
+    config.agent_type = agent_type
+    config.shell_type = shell_type
+    config.ide_path = ide_path
+    config.save()
+
+    console.print("\n[green]✓ Configuration saved successfully![/green]")
+    console.print(f"\nAgent: [cyan]{agent_type}[/cyan]")
+    console.print(f"Shell: [cyan]{shell_type}[/cyan]")
+
+    if agent_type == "direct-api":
+        console.print(
+            "\n[yellow]Note:[/yellow] You'll need to set ANTHROPIC_API_KEY environment variable:"
+        )
+        console.print("  export ANTHROPIC_API_KEY='your-api-key-here'")
+
+    console.print("\n[green]You're all set! Try running:[/green]")
+    console.print("  [cyan]simplify file your_file.py[/cyan]\n")
+
+
+@app.command()
+def status() -> None:
+    """Display current configuration status."""
+    config = Config.load()
+
+    if not config.is_configured():
+        console.print("[yellow]Simplify CLI is not configured.[/yellow]")
+        console.print("Run [cyan]simplify setup[/cyan] to configure.\n")
+        return
+
+    console.print("\n[bold cyan]Current Configuration[/bold cyan]\n")
+    console.print(f"Agent: [green]{config.agent_type}[/green]")
+    console.print(f"Shell: [green]{config.shell_type}[/green]")
+    if config.ide_path:
+        console.print(f"IDE Path: [green]{config.ide_path}[/green]")
+    console.print()
+
+
+@app.command()
+def reset() -> None:
+    """Reset configuration and run setup again."""
+    config = Config.load()
+
+    if config.is_configured():
+        if Confirm.ask("Are you sure you want to reset the configuration?"):
+            config.clear()
+            console.print("[green]Configuration reset successfully.[/green]")
+            console.print("Run [cyan]simplify setup[/cyan] to reconfigure.\n")
+    else:
+        console.print("[yellow]No configuration found.[/yellow]")
+        console.print("Run [cyan]simplify setup[/cyan] to configure.\n")
 
 
 @app.command()
@@ -227,7 +273,7 @@ def version() -> None:
 
 
 @app.callback(invoke_without_command=True)
-def main(
+def callback(
     ctx: typer.Context,
     version_flag: bool = typer.Option(
         False, "--version", "-v", help="Show version and exit"
@@ -251,5 +297,10 @@ def main(
         raise typer.Exit()
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Entry point for the CLI."""
     app()
+
+
+if __name__ == "__main__":
+    main()

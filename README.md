@@ -4,10 +4,16 @@ A CLI tool to simplify and refine code for clarity, consistency, and maintainabi
 
 ## Overview
 
-Simplify CLI uses Claude's advanced language model to analyze your code and suggest simplifications that enhance clarity and readability without changing functionality. It's based on the code-simplifier agent from [Anthropic's official Claude plugins](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/code-simplifier/agents/code-simplifier.md).
+Simplify CLI leverages your existing coding agent (Claude Code, GitHub Copilot, Cursor, or direct API access) to analyze your code and suggest simplifications that enhance clarity and readability without changing functionality.
+
+**No separate API key needed!** Simplify uses the AI assistant you're already working with, making it seamless and cost-effective.
+
+It's based on the code-simplifier agent from [Anthropic's official Claude plugins](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/code-simplifier/agents/code-simplifier.md).
 
 ## Features
 
+- **Works with Your Agent**: Leverages Claude Code, GitHub Copilot, Cursor, or direct API
+- **No Extra API Key**: Uses your existing coding agent - no separate authentication needed
 - **Preserve Functionality**: Never changes what the code does - only how it does it
 - **Enhance Clarity**: Reduces unnecessary complexity and nesting
 - **Apply Best Practices**: Follows established coding standards
@@ -36,18 +42,52 @@ uvx --from git+https://github.com/yourusername/simplify.git simplify file yourfi
 
 ## Setup
 
-You'll need an Anthropic API key to use this tool:
+Simplify CLI works by leveraging your existing coding agent (Claude Code, GitHub Copilot, Cursor, etc.) instead of requiring a separate API key. This means you can use the AI assistant you're already working with!
 
-1. Get your API key from [Anthropic Console](https://console.anthropic.com/)
-2. Set the environment variable:
+Run the interactive setup wizard:
 
 ```bash
-export ANTHROPIC_API_KEY='your-api-key-here'
+simplify setup
 ```
 
-To make it permanent, add it to your shell profile (`~/.bashrc`, `~/.zshrc`, etc.)
+The wizard will ask you:
+1. **Which coding agent/IDE you're using:**
+   - Claude Code CLI
+   - GitHub Copilot (VSCode)
+   - Cursor
+   - Direct API (requires your own ANTHROPIC_API_KEY)
+
+2. **Which shell you're using:**
+   - bash
+   - zsh
+   - fish
+   - PowerShell
+
+Your preferences will be saved and simplify will use your configured agent for all operations.
+
+### Check Configuration Status
+
+```bash
+simplify status
+```
+
+### Reset Configuration
+
+```bash
+simplify reset
+```
 
 ## Usage
+
+### First Time Setup
+
+Before using simplify for the first time, run the setup wizard:
+
+```bash
+simplify setup
+```
+
+This will configure which coding agent you want to use.
 
 ### Simplify a File
 
@@ -93,7 +133,7 @@ simplify --version
 
 ## How It Works
 
-The tool uses Claude Opus to analyze your code using a specialized system prompt that focuses on:
+Simplify CLI acts as a bridge between your terminal and your coding agent. Instead of making direct API calls, it leverages the AI assistant you're already using (Claude Code, Copilot, or Cursor), passing your code through a specialized simplification prompt that focuses on:
 
 1. **Preserving Functionality**: All original features, outputs, and behaviors remain intact
 2. **Applying Project Standards**: Uses appropriate patterns for your language
@@ -188,13 +228,22 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 
 ## Troubleshooting
 
-### API Key Not Found
+### Not Configured
 
-If you see "ANTHROPIC_API_KEY environment variable not set", make sure you've exported your API key:
+If you see "Simplify CLI is not configured yet", run the setup wizard:
 
 ```bash
-export ANTHROPIC_API_KEY='your-api-key-here'
+simplify setup
 ```
+
+### Agent Not Found
+
+If your chosen agent isn't working:
+
+1. **Claude Code**: Make sure the `claude` command is available in your PATH
+2. **GitHub Copilot**: Install with `gh extension install github/gh-copilot`
+3. **Cursor**: Verify the path to Cursor executable during setup
+4. **Direct API**: Set `ANTHROPIC_API_KEY` environment variable
 
 ### Installation Issues
 

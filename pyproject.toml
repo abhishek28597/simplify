@@ -19,6 +19,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/simplify_cli"]
 
+[tool.hatch.build]
+packages = ["src/simplify_cli"]
+sources = ["src"]
+
 [project.urls]
 Homepage = "https://github.com/yourusername/simplify"
 Repository = "https://github.com/yourusername/simplify"
