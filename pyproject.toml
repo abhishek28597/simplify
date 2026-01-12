@@ -1,0 +1,31 @@
+[project]
+name = "simplify-cli"
+version = "0.0.1"
+description = "A CLI tool to simplify and refine code for clarity, consistency, and maintainability while preserving all functionality."
+requires-python = ">=3.11"
+dependencies = [
+    "typer>=0.9.0",
+    "rich>=13.0.0",
+    "anthropic>=0.18.0",
+]
+
+[project.scripts]
+simplify = "simplify_cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/simplify_cli"]
+
+[project.urls]
+Homepage = "https://github.com/yourusername/simplify"
+Repository = "https://github.com/yourusername/simplify"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "black>=23.0.0",
+    "ruff>=0.1.0",
+]
